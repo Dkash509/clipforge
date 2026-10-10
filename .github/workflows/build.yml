@@ -1,0 +1,82 @@
+name: Build ClipForge
+
+# Builds the Android APK, the Windows app and an unsigned iOS app on every
+# push to main (or manually from the Actions tab). Download the results from
+# the run's "Artifacts" section.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: 3.35.3
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build apk --release --split-per-abi
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipforge-android
+          path: build/app/outputs/flutter-apk/*.apk
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipforge-windows
+          path: build/windows/x64/runner/Release/
+
+  ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter build ios --release --no-codesign
+      # Unsigned .ipa: sign it with your Apple ID using a sideloading tool,
+      # or set up signing in Xcode for TestFlight / App Store builds.
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr clipforge-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipforge-ios-unsigned
+          path: clipforge-unsigned.ipa
